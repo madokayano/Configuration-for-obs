@@ -1,0 +1,10 @@
+{
+  "rate_control": "CBR",
+  "bitrate": 6000,
+  "keyint_sec": 2,
+  "preset": "balanced",
+  "profile": "high",
+  "bf": 0,
+  "pre_analysis": false,
+  "cqp": 20
+}

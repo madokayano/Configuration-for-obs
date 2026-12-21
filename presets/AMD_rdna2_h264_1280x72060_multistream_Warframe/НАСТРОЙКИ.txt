@@ -1,0 +1,56 @@
+AMD OBS — профиль «AMD_rdna2_h264_1280x72060_multistream_Warframe»
+====================================
+
+Поколение GPU : RDNA 2 (RX 6000 series) (RX 6600 / 6600 XT / 6700 XT / 6800 / 6900 XT(X))
+  VCN 3.0: H.264 + HEVC, B-frames (bf 1-2) и Pre-Analysis доступны.
+Площадка      : Мультистрим (общий энкодер)
+  Один общий энкодер обязан укладываться в самую строгую площадку (обычно Twitch 6000/H.264). Аплоад тратится на КАЖДУЮ площадку отдельно — см. docs/03-multistream.md.
+  Куда вписывать ключ: Основной выход OBS -> самая строгая площадка; остальные — плагином obs-multi-rtmp или реле
+Режим движения: warframe
+Кодек стрима  : H264  (энкодер OBS: h264_texture_amf)
+
+ВИДЕО
+  Холст (Base)     : 1920x1080
+  Выход (Scaled)   : 1280x720 @ 60 fps
+  Битрейт видео    : 6000 kbps
+  Битрейт аудио    : 160 kbps (AAC, 48 kHz стерео)
+  Rate Control     : CBR
+  Keyframe interval: 2 с
+  Preset           : quality
+  Profile          : high
+  B-frames (bf)    : 2
+  Pre-Analysis     : вкл
+  AMF ffmpeg_opts  : bf_ref=true HighMotionQualityBoostEnable=true
+  Бит/пиксель      : 0.109  (ориентир: <0.07 — в движении будет мыло/блоки, 0.10+ заметно чище)
+  Аплоад минимум   : ~24.6 Мбит/с устойчиво (75% правило)
+
+ЗАПИСЬ (отдельный энкодер, на стрим не влияет)
+  Кодек: HEVC (h265_texture_amf), CQP 20, keyint 1 c
+
+КАК ПРИМЕНИТЬ
+  1. OBS 31+: Профиль -> Импорт -> выбрать ЭТУ папку -> выбрать профиль в меню профилей.
+     Либо вручную: Настройки -> Вывод (Advanced) вписать значения выше, Настройки -> Видео —
+     холст/выход/FPS, Настройки -> Вывод -> Rescale Output ВЫКЛ.
+  2. Настройки -> Stream: выбрать сервис/сервер и вставить свой stream key
+     (в папке лежит service.json-заглушка БЕЗ ключа — ключ в git не коммитим!).
+  3. Снять галку «Apply streaming service settings» / «Enforce streaming service
+     encoder settings», если OBS режет битрейт (в профиле уже ApplyServiceSettings=false).
+  4. Warframe: капнуть FPS игры (например 120 или = частоте монитора), отключить
+     Motion Blur в игре, Effects Intensity не выше Medium при стриме, FSR/DLSS — Quality,
+     не Ultra Performance (мерцание краёв энкодер потом не починит).
+
+ПРЕДУПРЕЖДЕНИЯ ГЕНЕРАТОРА
+  (нет)
+
+МУЛЬТИСТРИМ (общий энкодер, один битрейт на все площадки):
+  - Twitch: Settings > Stream > Twitch (войти в аккаунт), сервер Auto
+  - Kick: RTMP-адрес и ключ: Kick Dashboard > Stream Settings
+  - YouTube: YouTube Studio > Go Live; для постоянного ключа используйте persistent stream key
+  Суммарный аплоад нужен >= ~24.6 Мбит/с устойчиво (3 площадки x (6000+160 kbps) / 0.75).
+  Подробно: docs/03-multistream.md (плагин obs-multi-rtmp: 'Reuse OBS encoder' / отдельный энкодер).
+
+ТЕСТ ПЕРЕД ЭФИРОМ (2 минуты, см. docs/02-warframe-test-protocol.md)
+  - Twitch: ключ + ?bandwidthtest=true в конце stream key — тест без выхода в эфир.
+  - YouTube: непубличная трансляция.
+  - Один и тот же маршрут в Warframe: булет-джампы по стартовой зоне + бой с частицами.
+    Смотреть View -> Stats: dropped (сеть) vs Encoding overloaded (энкодер) vs Rendering lag (GPU).
