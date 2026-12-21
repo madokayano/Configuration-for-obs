@@ -206,7 +206,7 @@ const colliders = []; // {minX,maxX,minZ,maxZ}
   scene.add(dashesZ, dashesX);
   let diagDashCount = 0;
   for (const d of DIAGONALS) diagDashCount += Math.max(0, Math.floor((Math.hypot(d.bx - d.ax, d.bz - d.az) - 3.5) / 7) + 1);
-  const diagDashes = new InstancedMesh(dashGeoX, dashMat, diagDashCount);
+  const diagDashes = new THREE.InstancedMesh(dashGeoX, dashMat, diagDashCount);
   let id = 0;
   for (const d of DIAGONALS) {
     const len = Math.hypot(d.bx - d.ax, d.bz - d.az);

@@ -22,6 +22,11 @@ python3 -m http.server 8000 --bind 0.0.0.0    # или: npx serve .
 Нужен только браузер. Three.js r160 лежит в `vendor/` (MIT, файл лицензии рядом) —
 интернет для запуска не требуется.
 
+**Smoke-тест без браузера** (ловит падения при старте/генерации города после правок):
+```bash
+node tools/smoke.mjs   # из папки racer/; нужен только Node; exit 0 = игра стартует и едет
+```
+
 ## Управление
 
 | Клавиша | Действие |
@@ -70,6 +75,8 @@ racer/
 ├── vendor/
 │   ├── three.module.min.js   # Three.js r160 (MIT)
 │   └── THREE-LICENSE.txt
+├── tools/
+│   └── smoke.mjs       # Node smoke-тест: настоящий game.js с DOM/WebGL-стабами
 └── README.md
 ```
 
