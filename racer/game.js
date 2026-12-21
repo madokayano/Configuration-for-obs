@@ -48,18 +48,18 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.29; // +15% яркости по итогам плейтеста
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070b16);
-scene.fog = new THREE.FogExp2(0x0a1120, 0.0035);
+scene.fog = new THREE.FogExp2(0x0d1628, 0.0031);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1600);
 camera.position.set(0, 8, -14);
 
-scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x201812, 0.55));
-const moonLight = new THREE.DirectionalLight(0xbfd4ff, 0.55);
+scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x201812, 0.68));
+const moonLight = new THREE.DirectionalLight(0xbfd4ff, 0.66);
 moonLight.position.set(-140, 220, -80);
 scene.add(moonLight);
 
@@ -96,7 +96,7 @@ function makeBuildingTexture(base, litRatio) {
 }
 const buildingSideMats = ['#232b3a', '#2b2430', '#1d2833', '#33291f'].map((base) => {
   const tex = makeBuildingTexture(base, 0.42);
-  return new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.5, color: 0x8a93a3, roughness: 0.85, metalness: 0.15 });
+  return new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.63, color: 0x8a93a3, roughness: 0.85, metalness: 0.15 });
 });
 const buildingRoofMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.95 });
 const buildingMatSets = buildingSideMats.map((s) => [s, s, buildingRoofMat, buildingRoofMat, s, s]);
@@ -149,7 +149,7 @@ const colliders = []; // {minX,maxX,minZ,maxZ}
 }
 
 { // дороги (мокрый асфальт) + разметка
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.32, metalness: 0.35 });
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x232936, roughness: 0.30, metalness: 0.35 });
   const len = 512 + ROAD_HALF * 2;
   for (const x of ROADS) {
     const v = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, len), roadMat);
@@ -246,7 +246,7 @@ const neonWords = ['TURBO', 'SPEED', 'GARAGE 24H', 'HOTEL', 'NITRO', 'DOWNTOWN',
   const gg = new THREE.BufferGeometry();
   gg.setAttribute('position', new THREE.Float32BufferAttribute(glowPos, 3));
   gg.setAttribute('color', new THREE.Float32BufferAttribute(glowCol, 3));
-  const glows = new THREE.Points(gg, new THREE.PointsMaterial({ size: 3.4, map: glowTex, vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const glows = new THREE.Points(gg, new THREE.PointsMaterial({ size: 3.4, map: glowTex, vertexColors: true, transparent: true, opacity: 0.58, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(glows);
 }
 
@@ -412,7 +412,7 @@ for (let i = 0; i < 3; i++) {
   const car = buildCar(0x14161a, { police: true });
   car.group.visible = false;
   scene.add(car.group);
-  policePool.push({ car, heading: 0, speed: 0, stuckTimer: 0, reverseTimer: 0 });
+  policePool.push({ car, heading: 0, speed: 0, stuckTimer: 0, reverseTimer: 0, contactCd: 0 });
 }
 function respawnPolice(p, idx) {
   const f = fwdOf(player.heading), r = rightOf(player.heading);
@@ -426,7 +426,7 @@ function respawnPolice(p, idx) {
   p.car.group.position.copy(pos);
   p.heading = Math.atan2(playerCar.group.position.x - pos.x, playerCar.group.position.z - pos.z);
   p.speed = Math.max(0, player.vel.length() * 0.7);
-  p.stuckTimer = 0; p.reverseTimer = 0;
+  p.stuckTimer = 0; p.reverseTimer = 0; p.contactCd = 0;
 }
 function updatePolice(dt, time) {
   const desired = heat >= 1 ? Math.min(3, Math.ceil(heat)) : 0;
@@ -437,13 +437,21 @@ function updatePolice(dt, time) {
     const toPlayer = new THREE.Vector3().subVectors(playerCar.group.position, pos);
     const dist = Math.hypot(toPlayer.x, toPlayer.z);
     if (dist > 175) { respawnPolice(p, idx); return; }
-    const target = playerCar.group.position.clone().addScaledVector(player.vel, 0.35);
+    // Вдблизи полиция НЕ целится в центр машины игрока и не таранит на полной скорости:
+    // цель — точка перед игроком, скорость — пейсинг под скорость игрока (фикс «прилипания»).
+    const playerSpeed = player.vel.length();
+    const pf = fwdOf(player.heading);
+    const target = dist < 16
+      ? playerCar.group.position.clone().addScaledVector(pf, 11).addScaledVector(player.vel, 0.12)
+      : playerCar.group.position.clone().addScaledVector(player.vel, 0.35);
     const desiredAngle = Math.atan2(target.x - pos.x, target.z - pos.z);
     const diff = wrapAngle(desiredAngle - p.heading);
     const turnRate = 2.1;
     p.heading += clamp(diff, -turnRate * dt, turnRate * dt);
-    const rubber = dist > 60 ? 60 : dist > 25 ? 54 : 49;
-    let want = rubber;
+    let want;
+    if (dist < 7) want = clamp(playerSpeed + 2, 7, 54);            // вплотную: идёт рядом, не давит
+    else if (dist < 18) want = Math.max(26, playerSpeed + 5);      // собирается сзади
+    else want = dist > 60 ? 56 : 52;                               // догоняет (игрок на нитро 66 — уходит)
     if (p.reverseTimer > 0) { p.reverseTimer -= dt; want = -11; }
     else if (Math.abs(diff) > 2.15) want = -9;
     p.speed = damp(p.speed, want, p.speed < want ? 0.9 : 2.2, dt);
@@ -464,14 +472,21 @@ function updatePolice(dt, time) {
     p.car.blueGlow.material.opacity = phase ? 0.05 : 0.85;
     p.car.redLight.intensity = phase ? 55 : 0;
     p.car.blueLight.intensity = phase ? 0 : 55;
-    // столкновение с игроком — лёгкий толчок
-    if (state === 'playing' && dist < 4.4) {
+    // Контакт с игроком: только позиционное разделение + ОДИН удар за кулдаун.
+    // Раньше игрок резался на *0.72 КАЖДЫЙ кадр в контакте — полиция держала его на нуле («приклеена»).
+    p.contactCd = Math.max(0, (p.contactCd || 0) - dt);
+    if (state === 'playing' && dist < 4.4 && dist > 0.001) {
       const push = new THREE.Vector3().subVectors(playerCar.group.position, pos); push.y = 0;
-      if (push.lengthSq() > 0.0001) {
-        push.normalize();
-        playerCar.group.position.addScaledVector(push, (4.4 - dist) * 0.6);
-        player.vel.multiplyScalar(0.72);
-        thud(0.5);
+      push.normalize();
+      const overlap = 4.4 - dist;
+      playerCar.group.position.addScaledVector(push, overlap * 0.75);
+      pos.addScaledVector(push, -overlap * 0.25);
+      if (p.contactCd <= 0) {
+        p.contactCd = 0.7;
+        player.vel.multiplyScalar(0.78);
+        p.speed *= 0.55;
+        shake = Math.max(shake, 0.3);
+        thud(0.6);
       }
     }
   });
@@ -724,11 +739,28 @@ function updatePlayer(dt) {
   player.nitroActive = !!nitroWanted;
   if (player.nitroActive) player.nitro = Math.max(0, player.nitro - 42 * dt);
 
-  // руль: угол меньше на высокой скорости
-  const steerMax = lerp(0.55, 0.17, clamp(speedAbs / 52, 0, 1));
+  // --- Переднеприводная аркада (фикс плейтеста №1: жопу не заносит) ---
+  // Руль сильно зажат на скорости + скорость вращения кузова ограничена сверху:
+  // раньше на 50 м/с руль давал ~170°/с рысканья — машина разворачивалась быстрее,
+  // чем скорость успевала перестроиться за носом.
+  const speedRatio = clamp(speedAbs / 52, 0, 1);
+  const steerMax = lerp(0.52, 0.10, Math.pow(speedRatio, 1.3));
   player.steer = damp(player.steer, steerInput * steerMax, 9, dt);
-  const hbFactor = input.handbrake ? 1.45 : 1;
-  player.heading = wrapAngle(player.heading + (vf / 2.9) * Math.tan(player.steer) * hbFactor * dt);
+  let yawRate = (vf / 2.9) * Math.tan(player.steer);
+  if (Math.abs(vf) < 4 && input.throttle) {
+    // трогание с места на FWD: передок тянет и слегка подворачивает машину
+    yawRate += steerInput * 0.85 * (vf >= 0 ? 1 : -1) * clamp(speedAbs / 3, 0, 1);
+  }
+  let maxYaw = lerp(1.65, 0.78, speedRatio);
+  if (input.throttle && speedAbs > 30) maxYaw *= 0.85; // FWD на газу: лёгкая недостаточная поворачиваемость
+  if (input.handbrake) maxYaw *= 1.3;
+  yawRate = clamp(yawRate, -maxYaw, maxYaw);
+  const slipBefore = Math.atan2(vl, Math.max(1, Math.abs(vf)));
+  if (input.handbrake && steerInput !== 0 && speedAbs > 10) {
+    // инициация дрифта: ручник + руль дают контролируемый доворот носа
+    yawRate += steerInput * 0.55 * clamp(1 - Math.abs(slipBefore) / 0.7, 0, 1);
+  }
+  player.heading = wrapAngle(player.heading + yawRate * dt);
   fwd.copy(fwdOf(player.heading)); right.copy(rightOf(player.heading));
   vf = player.vel.dot(fwd); vl = player.vel.dot(right);
 
@@ -736,24 +768,37 @@ function updatePlayer(dt) {
   const maxSpeed = player.nitroActive ? 66 : 52;
   if (input.throttle) {
     const base = vf < 0 ? 26 : 20 * (1 - clamp(vf / maxSpeed, 0, 1) * 0.93) + 2;
-    vf += base * dt * (player.nitroActive ? 1.45 : 1);
+    const hbCut = input.handbrake ? 0.85 : 1; // FWD: передок заметно тянет и в заносе (фикс плейтеста)
+    vf += base * dt * (player.nitroActive ? 1.45 : 1) * hbCut;
   }
   if (input.brake) {
     if (vf > 1) vf = Math.max(0, vf - 34 * dt);
     else vf = Math.max(-13, vf - 13 * dt * (1 - clamp(Math.abs(vf) / 13, 0, 1) * 0.7));
   }
-  vf -= vf * 0.32 * dt; // сопротивление
-  if (input.handbrake) vf *= Math.exp(-0.85 * dt);
+  vf -= vf * (input.handbrake ? 0.08 : 0.32) * dt; // в дрифте сопротивление качению минимально
+  if (input.handbrake) vf *= Math.exp(-0.10 * dt); // ручник слегка притормаживает, но НЕ глушит машину (раньше -0.85 убивал дрифт)
   if (!onRoad(pos) && speedAbs > 4) { vf *= Math.exp(-0.5 * dt); shake = Math.max(shake, 0.12); }
 
-  // работа резины: боковой унос гасим (на ручнике — слабо, машина скользит)
-  const grip = input.handbrake && speedAbs > 5 ? 1.35 : 9;
+  // --- Резина: обычный режим — жёстко держит траекторию (задок на месте).
+  // Дрифт (ручник): сцепление падает до умеренного, угол заноса ограничин сверху,
+  // контр-руль ловит машину (сцепление растёт). Разворота на месте больше нет.
+  const slipAngleRaw = Math.atan2(vl, Math.max(1, Math.abs(vf)));
+  let grip = (input.handbrake && speedAbs > 5) ? 1.5 : 11;
+  if (vl * steerInput < 0) grip += 5; // контр-руль против заноса — ловим машину
   vl *= Math.exp(-grip * dt);
+  const maxSlip = input.handbrake ? 0.60 : 0.34; // радианы: обычный режим / дрифт
+  if (speedAbs > 3) {
+    const curSlip = Math.atan2(vl, Math.max(1, Math.abs(vf)));
+    if (Math.abs(curSlip) > maxSlip) {
+      const clampedVl = Math.tan(maxSlip * Math.sign(curSlip)) * Math.abs(vf);
+      vl = damp(vl, clampedVl, 16, dt);
+    }
+  }
 
-  // дрифт заряжает нитро
+  // дрифт заряжает нитро (по углу заноса, а не по остаточной скорости)
   const slip = Math.abs(vl);
-  if (input.handbrake && speedAbs > 14 && slip > 3.2) {
-    player.nitro = Math.min(100, player.nitro + 20 * dt);
+  if (input.handbrake && speedAbs > 13 && Math.abs(slipAngleRaw) > 0.17) {
+    player.nitro = Math.min(100, player.nitro + 24 * dt);
   }
 
   player.vel.copy(fwd).multiplyScalar(vf).addScaledVector(right, vl);
@@ -778,9 +823,13 @@ function updatePlayer(dt) {
     const dist = Math.hypot(dx, dz);
     if (dist < 3.9 && dist > 0.001) {
       const push = (3.9 - dist);
-      pos.x += (dx / dist) * push * 0.7; pos.z += (dz / dist) * push * 0.7;
-      if (player.vel.length() > 6 && crashSoundCd <= 0) { thud(0.8); shake = Math.max(shake, 0.45); crashSoundCd = 0.45; }
-      player.vel.multiplyScalar(0.42);
+      pos.x += (dx / dist) * push; pos.z += (dz / dist) * push; // полное разделение кругов
+      // Скорость режем ТОЛЬКО в момент удара (кулдаун), а не каждый кадр контакта —
+      // иначе машина «прилипает» к трафику на нуле.
+      if (player.vel.length() > 6 && crashSoundCd <= 0) {
+        thud(0.8); shake = Math.max(shake, 0.45); crashSoundCd = 0.45;
+        player.vel.multiplyScalar(0.5);
+      }
       if (t.crashTimer <= 0) { addHeat(0.6); showPopup('ТЕПЛО +', 'red'); }
       t.crashTimer = 1.4;
     } else if (dist < 6.2 && t.nearMissCd <= 0 && speedAbs > t.speed + 9) {
