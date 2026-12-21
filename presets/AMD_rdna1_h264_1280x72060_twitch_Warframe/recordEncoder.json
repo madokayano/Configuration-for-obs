@@ -1,0 +1,8 @@
+{
+  "rate_control": "CQP",
+  "cqp": 20,
+  "bitrate": 10000,
+  "keyint_sec": 1,
+  "preset": "quality",
+  "profile": "main"
+}

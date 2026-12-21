@@ -1,0 +1,9 @@
+{
+  "rate_control": "CBR",
+  "bitrate": 14000,
+  "keyint_sec": 2,
+  "preset": "quality",
+  "profile": "main",
+  "bf": 2,
+  "pre_analysis": true
+}

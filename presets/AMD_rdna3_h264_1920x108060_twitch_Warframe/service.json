@@ -1,0 +1,9 @@
+{
+  "type": "rtmp_custom",
+  "settings": {
+    "bwtest": false,
+    "key": "",
+    "server": "",
+    "service": "Custom"
+  }
+}

@@ -1,0 +1,50 @@
+AMD OBS — профиль «AMD_rdna4_av1_1920x108060_youtube_Warframe»
+====================================
+
+Поколение GPU : RDNA 4 (RX 9000 series) (RX 9060 XT / 9070 / 9070 XT)
+  VCN 5.0 (переработан): H.264 encode лучше, чем у RDNA3 (~+25% качества на низких битрейтах по AMD), AV1 с B-frames.
+Площадка      : YouTube
+  YouTube принимает H.264 / HEVC / AV1 (Enhanced RTMP), CBR, keyint 2 (до 4). На RDNA3/4 AV1 на тех же kbps заметно чище в движении, чем H.264.
+  Куда вписывать ключ: YouTube Studio > Go Live; для постоянного ключа используйте persistent stream key
+Режим движения: warframe
+Кодек стрима  : AV1  (энкодер OBS: av1_texture_amf)
+
+ВИДЕО
+  Холст (Base)     : 1920x1080
+  Выход (Scaled)   : 1920x1080 @ 60 fps
+  Битрейт видео    : 8000 kbps
+  Битрейт аудио    : 160 kbps (AAC, 48 kHz стерео)
+  Rate Control     : CBR
+  Keyframe interval: 2 с
+  Preset           : quality
+  Profile          : main
+  B-frames (bf)    : 2
+  Pre-Analysis     : вкл
+  AMF ffmpeg_opts  : (пусто)
+  Бит/пиксель      : 0.064  (ориентир: <0.07 — в движении будет мыло/блоки, 0.10+ заметно чище)
+  Аплоад минимум   : ~10.9 Мбит/с устойчиво (75% правило)
+
+ЗАПИСЬ (отдельный энкодер, на стрим не влияет)
+  Кодек: HEVC (h265_texture_amf), CQP 20, keyint 1 c
+
+КАК ПРИМЕНИТЬ
+  1. OBS 31+: Профиль -> Импорт -> выбрать ЭТУ папку -> выбрать профиль в меню профилей.
+     Либо вручную: Настройки -> Вывод (Advanced) вписать значения выше, Настройки -> Видео —
+     холст/выход/FPS, Настройки -> Вывод -> Rescale Output ВЫКЛ.
+  2. Настройки -> Stream: выбрать сервис/сервер и вставить свой stream key
+     (в папке лежит service.json-заглушка БЕЗ ключа — ключ в git не коммитим!).
+  3. Снять галку «Apply streaming service settings» / «Enforce streaming service
+     encoder settings», если OBS режет битрейт (в профиле уже ApplyServiceSettings=false).
+  4. Warframe: капнуть FPS игры (например 120 или = частоте монитора), отключить
+     Motion Blur в игре, Effects Intensity не выше Medium при стриме, FSR/DLSS — Quality,
+     не Ultra Performance (мерцание краёв энкодер потом не починит).
+
+ПРЕДУПРЕЖДЕНИЯ ГЕНЕРАТОРА
+  (нет)
+
+
+ТЕСТ ПЕРЕД ЭФИРОМ (2 минуты, см. docs/02-warframe-test-protocol.md)
+  - Twitch: ключ + ?bandwidthtest=true в конце stream key — тест без выхода в эфир.
+  - YouTube: непубличная трансляция.
+  - Один и тот же маршрут в Warframe: булет-джампы по стартовой зоне + бой с частицами.
+    Смотреть View -> Stats: dropped (сеть) vs Encoding overloaded (энкодер) vs Rendering lag (GPU).

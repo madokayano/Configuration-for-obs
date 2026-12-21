@@ -1,0 +1,9 @@
+# OBS profiles with real stream keys must never be committed
+**/service.json.bak
+out/
+.tmp_amf/
+__pycache__/
+*.pyc
+
+# Local test output from generator
+/out/

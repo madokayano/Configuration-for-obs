@@ -1,0 +1,50 @@
+AMD OBS — профиль «AMD_polaris_h264_1280x72060_twitch_Warframe»
+====================================
+
+Поколение GPU : Polaris (RX 500 series) (RX 470 / 480 / 570 / 580 / 590)
+  VCN 3.x: только H.264 для стрима; B-frames не поддерживаются (OBS предупредит и сбросит bf в 0).
+Площадка      : Twitch
+  Классический Twitch: только H.264, CBR, keyint 2, до 6000 kbps видео. HEVC/AV1 возможны только через Enhanced Broadcasting (мультитрек), вручную их здесь не включаем.
+  Куда вписывать ключ: Settings > Stream > Twitch (войти в аккаунт), сервер Auto
+Режим движения: warframe
+Кодек стрима  : H264  (энкодер OBS: h264_texture_amf)
+
+ВИДЕО
+  Холст (Base)     : 1920x1080
+  Выход (Scaled)   : 1280x720 @ 60 fps
+  Битрейт видео    : 6000 kbps
+  Битрейт аудио    : 160 kbps (AAC, 48 kHz стерео)
+  Rate Control     : CBR
+  Keyframe interval: 2 с
+  Preset           : balanced
+  Profile          : high
+  B-frames (bf)    : 0
+  Pre-Analysis     : выкл
+  AMF ffmpeg_opts  : (пусто)
+  Бит/пиксель      : 0.109  (ориентир: <0.07 — в движении будет мыло/блоки, 0.10+ заметно чище)
+  Аплоад минимум   : ~8.2 Мбит/с устойчиво (75% правило)
+
+ЗАПИСЬ (отдельный энкодер, на стрим не влияет)
+  Кодек: H264 (h264_texture_amf), CQP 18, keyint 1 c
+
+КАК ПРИМЕНИТЬ
+  1. OBS 31+: Профиль -> Импорт -> выбрать ЭТУ папку -> выбрать профиль в меню профилей.
+     Либо вручную: Настройки -> Вывод (Advanced) вписать значения выше, Настройки -> Видео —
+     холст/выход/FPS, Настройки -> Вывод -> Rescale Output ВЫКЛ.
+  2. Настройки -> Stream: выбрать сервис/сервер и вставить свой stream key
+     (в папке лежит service.json-заглушка БЕЗ ключа — ключ в git не коммитим!).
+  3. Снять галку «Apply streaming service settings» / «Enforce streaming service
+     encoder settings», если OBS режет битрейт (в профиле уже ApplyServiceSettings=false).
+  4. Warframe: капнуть FPS игры (например 120 или = частоте монитора), отключить
+     Motion Blur в игре, Effects Intensity не выше Medium при стриме, FSR/DLSS — Quality,
+     не Ultra Performance (мерцание краёв энкодер потом не починит).
+
+ПРЕДУПРЕЖДЕНИЯ ГЕНЕРАТОРА
+  ! На этом поколении нет B-frames и Pre-Analysis: главный рычаг — меньше пикселей на битрейт (720p60/900p60 вместо 1080p60) и честный битрейт под аплоад.
+
+
+ТЕСТ ПЕРЕД ЭФИРОМ (2 минуты, см. docs/02-warframe-test-protocol.md)
+  - Twitch: ключ + ?bandwidthtest=true в конце stream key — тест без выхода в эфир.
+  - YouTube: непубличная трансляция.
+  - Один и тот же маршрут в Warframe: булет-джампы по стартовой зоне + бой с частицами.
+    Смотреть View -> Stats: dropped (сеть) vs Encoding overloaded (энкодер) vs Rendering lag (GPU).
