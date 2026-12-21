@@ -123,22 +123,39 @@ function makeGlowSprite(color, scale, opacity) {
 }
 
 // ---------------------------------------------------------------- city
-const ROADS = [-256, -192, -128, -64, 0, 64, 128, 192, 256];
+// Расширенный город v4: НЕравномерная сетка (разные интервалы по осям) +
+// две диагональные авеню. Играбельная зона ~900x900 м (было 570x570).
+const ROAD_X = [-410, -327, -252, -176, -98, -21, 58, 139, 219, 307, 410];
+const ROAD_Z = [-418, -331, -259, -184, -103, -27, 51, 132, 205, 292, 398];
+const ROADS = ROAD_X; // совместимость для pick() и старых мест
 const ROAD_HALF = 7;
-const WORLD_BOUND = 285;
+const WORLD_BOUND = 448;
+const DIAGONALS = [
+  { ax: -438, az: -438, bx: 438, bz: 438 },   // главная диагональ СЗ->ЮВ
+  { ax: -438, az: 318, bx: 318, bz: -438 },   // авеню x+z=-120
+];
+function distToSegment(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 ? clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1) : 0;
+  return Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+}
+function nearDiagonal(x, z, clearance) {
+  return DIAGONALS.some((d) => distToSegment(x, z, d.ax, d.az, d.bx, d.bz) <= clearance);
+}
 const unitBox = new THREE.BoxGeometry(1, 1, 1); unitBox.translate(0, 0.5, 0);
 const flatBox = new THREE.BoxGeometry(1, 1, 1);
 const colliders = []; // {minX,maxX,minZ,maxZ}
 
 { // земля + дальний горизонт-силуэты
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800),
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600),
     new THREE.MeshStandardMaterial({ color: 0x14171e, roughness: 0.95, metalness: 0.05 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-  const silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x0a0f1a });
-  for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * Math.PI * 2 + rand(-0.05, 0.05);
-    const r = rand(430, 580);
+  const silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x0a0f1a, fog: false });
+  for (let i = 0; i < 56; i++) {
+    const a = (i / 56) * Math.PI * 2 + rand(-0.05, 0.05);
+    const r = rand(540, 720);
     const h = rand(50, 150);
     const b = new THREE.Mesh(unitBox, silhouetteMat);
     b.scale.set(rand(30, 60), h, rand(30, 60));
@@ -148,75 +165,158 @@ const colliders = []; // {minX,maxX,minZ,maxZ}
   }
 }
 
-{ // дороги (мокрый асфальт) + разметка
+{ // дороги (мокрый асфальт) + разметка: неравномерная сетка + диагонали
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x232936, roughness: 0.30, metalness: 0.35 });
-  const len = 512 + ROAD_HALF * 2;
-  for (const x of ROADS) {
-    const v = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, len), roadMat);
+  const cityLen = 880;
+  for (const x of ROAD_X) {
+    const v = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, cityLen), roadMat);
     v.rotation.x = -Math.PI / 2; v.position.set(x, 0.02, 0); v.receiveShadow = true; scene.add(v);
-    const hz = new THREE.Mesh(new THREE.PlaneGeometry(len, ROAD_HALF * 2), roadMat);
-    hz.rotation.x = -Math.PI / 2; hz.position.set(0, 0.021, x); hz.receiveShadow = true; scene.add(hz);
+  }
+  for (const z of ROAD_Z) {
+    const hz = new THREE.Mesh(new THREE.PlaneGeometry(cityLen, ROAD_HALF * 2), roadMat);
+    hz.rotation.x = -Math.PI / 2; hz.position.set(0, 0.021, z); hz.receiveShadow = true; scene.add(hz);
+  }
+  for (const d of DIAGONALS) {
+    const len = Math.hypot(d.bx - d.ax, d.bz - d.az);
+    const geo = new THREE.PlaneGeometry(len, ROAD_HALF * 2 + 2);
+    geo.rotateX(-Math.PI / 2);
+    const av = new THREE.Mesh(geo, roadMat);
+    av.position.set((d.ax + d.bx) / 2, 0.024, (d.az + d.bz) / 2);
+    av.rotation.y = -Math.atan2(d.bz - d.az, d.bx - d.ax);
+    av.receiveShadow = true; scene.add(av);
   }
   const dashGeoZ = new THREE.PlaneGeometry(0.35, 3); dashGeoZ.rotateX(-Math.PI / 2);
   const dashGeoX = new THREE.PlaneGeometry(3, 0.35); dashGeoX.rotateX(-Math.PI / 2);
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xcbb26a });
-  const perRoad = Math.floor(len / 7);
-  const dashesZ = new THREE.InstancedMesh(dashGeoZ, dashMat, perRoad * ROADS.length);
-  const dashesX = new THREE.InstancedMesh(dashGeoX, dashMat, perRoad * ROADS.length);
+  const perRoad = Math.floor(cityLen / 7);
+  const dashesZ = new THREE.InstancedMesh(dashGeoZ, dashMat, perRoad * ROAD_X.length);
+  const dashesX = new THREE.InstancedMesh(dashGeoX, dashMat, perRoad * ROAD_Z.length);
   const dummy = new THREE.Object3D();
   let iz = 0, ix = 0;
-  for (const x of ROADS) for (let i = 0; i < perRoad; i++) {
-    const t = -len / 2 + 3.5 + i * 7;
+  for (const x of ROAD_X) for (let i = 0; i < perRoad; i++) {
+    const t = -cityLen / 2 + 3.5 + i * 7;
     dummy.position.set(x, 0.045, t); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
     dashesZ.setMatrixAt(iz++, dummy.matrix);
-    dummy.position.set(t, 0.046, x); dummy.updateMatrix();
+  }
+  for (const z of ROAD_Z) for (let i = 0; i < perRoad; i++) {
+    const t = -cityLen / 2 + 3.5 + i * 7;
+    dummy.position.set(t, 0.046, z); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
     dashesX.setMatrixAt(ix++, dummy.matrix);
   }
   scene.add(dashesZ, dashesX);
+  let diagDashCount = 0;
+  for (const d of DIAGONALS) diagDashCount += Math.max(0, Math.floor((Math.hypot(d.bx - d.ax, d.bz - d.az) - 3.5) / 7) + 1);
+  const diagDashes = new InstancedMesh(dashGeoX, dashMat, diagDashCount);
+  let id = 0;
+  for (const d of DIAGONALS) {
+    const len = Math.hypot(d.bx - d.ax, d.bz - d.az);
+    const ux = (d.bx - d.ax) / len, uz = (d.bz - d.az) / len;
+    const rot = -Math.atan2(d.bz - d.az, d.bx - d.ax);
+    for (let t = 3.5; t < len; t += 7) {
+      dummy.position.set(d.ax + ux * t, 0.047, d.az + uz * t);
+      dummy.rotation.set(0, rot, 0); dummy.updateMatrix();
+      diagDashes.setMatrixAt(id++, dummy.matrix);
+    }
+  }
+  scene.add(diagDashes);
 }
 
 const neonWords = ['TURBO', 'SPEED', 'GARAGE 24H', 'HOTEL', 'NITRO', 'DOWNTOWN', 'RAMEN', 'CLUB HEAT', '24H', 'OCTANE'];
 {
-  // здания по кварталам между дорогами
-  const blockCenters = [];
-  for (let i = 0; i < ROADS.length - 1; i++) blockCenters.push((ROADS[i] + ROADS[i + 1]) / 2);
+  // Здания по НЕравномерным ячейкам сетки: каждый квартал — свой тип застройки
+  // (4 дома / башня с пристроями / плиты / двор-периметр / почти пустая площадь),
+  // часть зданий повёрнута на малый угол. Коллайдер повёрнутого здания —
+  // честный AABB по полуосям. Вдоль диагональных авеню здания не ставим.
   const signCandidates = [];
-  for (const bx of blockCenters) for (const bz of blockCenters) {
-    for (const ox of [-11.5, 11.5]) for (const oz of [-11.5, 11.5]) {
-      if (rng() < 0.16) continue; // пустой лот — парковка/пустырь
-      const w = rand(11, 19), d = rand(11, 19);
-      const distC = Math.hypot(bx + ox, bz + oz);
-      const h = rand(13, 30) + Math.max(0, 1 - distC / 380) * rand(20, 48);
-      const mesh = new THREE.Mesh(unitBox, pick(buildingMatSets));
-      mesh.scale.set(w, h, d);
-      const px = bx + ox + rand(-1.5, 1.5), pz = bz + oz + rand(-1.5, 1.5);
-      mesh.position.set(px, 0, pz);
-      mesh.rotation.y = pick([0, 0, Math.PI / 2, -Math.PI / 2]);
-      scene.add(mesh);
-      colliders.push({ minX: px - w / 2 - 0.4, maxX: px + w / 2 + 0.4, minZ: pz - d / 2 - 0.4, maxZ: pz + d / 2 + 0.4 });
-      if (h > 20) signCandidates.push({ x: px, z: pz, w, d, h, bx, bz });
+  const padGeo = new THREE.PlaneGeometry(1, 1); padGeo.rotateX(-Math.PI / 2);
+  const cellCount = (ROAD_X.length - 1) * (ROAD_Z.length - 1);
+  const pads = new THREE.InstancedMesh(padGeo,
+    new THREE.MeshStandardMaterial({ color: 0x191e27, roughness: 0.92, metalness: 0.08 }), cellCount);
+  const dummy = new THREE.Object3D();
+  let padIdx = 0;
+  function addBuilding(cx, cz, w, d, rot, minH, maxH, cell) {
+    const cos = Math.abs(Math.cos(rot)), sin = Math.abs(Math.sin(rot));
+    const hx = (w / 2) * cos + (d / 2) * sin;
+    const hz = (w / 2) * sin + (d / 2) * cos;
+    if (cell.maxX - cell.minX < hx * 2 + 1 || cell.maxZ - cell.minZ < hz * 2 + 1) return false;
+    const x = clamp(cx, cell.minX + hx, cell.maxX - hx);
+    const z = clamp(cz, cell.minZ + hz, cell.maxZ - hz);
+    if (nearDiagonal(x, z, Math.max(hx, hz) + ROAD_HALF + 3)) return false;
+    const distC = Math.hypot(x, z);
+    const h = rand(minH, maxH) + Math.max(0, 1 - distC / 560) * rand(14, 38);
+    const mesh = new THREE.Mesh(unitBox, pick(buildingMatSets));
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, 0, z);
+    mesh.rotation.y = rot;
+    scene.add(mesh);
+    colliders.push({ minX: x - hx - 0.4, maxX: x + hx + 0.4, minZ: z - hz - 0.4, maxZ: z + hz + 0.4 });
+    const rot90 = Math.round(rot / (Math.PI / 2)) * (Math.PI / 2);
+    if (h > 19 && Math.abs(wrapAngle(rot - rot90)) < 0.02 && rng() < 0.55) {
+      signCandidates.push({ x, z, w: hx * 2, d: hz * 2, h });
+    }
+    return true;
+  }
+  for (let i = 0; i < ROAD_X.length - 1; i++) for (let j = 0; j < ROAD_Z.length - 1; j++) {
+    const cell = {
+      minX: ROAD_X[i] + ROAD_HALF + 3, maxX: ROAD_X[i + 1] - ROAD_HALF - 3,
+      minZ: ROAD_Z[j] + ROAD_HALF + 3, maxZ: ROAD_Z[j + 1] - ROAD_HALF - 3,
+    };
+    const W = cell.maxX - cell.minX, D = cell.maxZ - cell.minZ;
+    const cx = (cell.minX + cell.maxX) / 2, cz = (cell.minZ + cell.maxZ) / 2;
+    dummy.position.set(cx, 0.012, cz); dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(W + 4, 1, D + 4); dummy.updateMatrix();
+    pads.setMatrixAt(padIdx++, dummy.matrix);
+    dummy.scale.set(1, 1, 1);
+    const layout = rng();
+    const rotBase = rng() < 0.25 ? rand(-0.14, 0.14) : 0;
+    if (layout < 0.30) { // четыре дома по углам
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        if (rng() < 0.14) continue;
+        addBuilding(cx + sx * W * 0.25 + rand(-2, 2), cz + sz * D * 0.25 + rand(-2, 2),
+          W * rand(0.30, 0.40), D * rand(0.30, 0.40), rotBase + (rng() < 0.2 ? Math.PI / 2 : 0), 12, 30, cell);
+      }
+    } else if (layout < 0.55) { // башня + пристрои (L/T-масса)
+      addBuilding(cx + rand(-3, 3), cz + rand(-3, 3), W * rand(0.34, 0.46), D * rand(0.32, 0.44), rotBase, 18, 36, cell);
+      addBuilding(cx - W * 0.33, cz - D * 0.32, W * rand(0.20, 0.28), D * rand(0.18, 0.26), rotBase, 9, 20, cell);
+      addBuilding(cx + W * 0.33, cz + D * 0.33, W * rand(0.20, 0.28), D * rand(0.18, 0.26), rotBase, 9, 20, cell);
+      if (rng() < 0.5) addBuilding(cx + W * 0.32, cz - D * 0.33, W * rand(0.16, 0.24), D * rand(0.16, 0.24), rotBase, 8, 18, cell);
+    } else if (layout < 0.75) { // три плиты, средняя может отсутствовать
+      for (let k = 0; k < 3; k++) {
+        if (k === 1 && rng() < 0.25) continue;
+        addBuilding(cell.minX + W * (k + 0.5) / 3, cz + rand(-3, 3),
+          W * rand(0.24, 0.29), D * rand(0.55, 0.78), rng() < 0.18 ? Math.PI / 2 + rotBase : rotBase, 10, 26, cell);
+      }
+    } else if (layout < 0.90) { // периметр вокруг двора
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        addBuilding(cx + sx * W * 0.29, cz + sz * D * 0.29,
+          W * rand(0.28, 0.36), D * rand(0.28, 0.36), rotBase, 10, 24, cell);
+      }
+      if (rng() < 0.45) addBuilding(cx, cz, W * 0.22, D * 0.22, rotBase, 8, 18, cell);
+    } else { // почти пустая площадь/парковка: здания только по краям
+      addBuilding(cx - W * 0.28, cz - D * 0.32, W * rand(0.36, 0.44), D * 0.26, rotBase, 10, 22, cell);
+      addBuilding(cx + W * 0.30, cz + D * 0.33, W * rand(0.28, 0.36), D * 0.26, rotBase, 14, 30, cell);
     }
   }
+  scene.add(pads);
   // неоновые вывески на части зданий
-  for (let i = 0; i < Math.min(16, signCandidates.length); i++) {
+  for (let i = 0; i < Math.min(20, signCandidates.length); i++) {
     const b = pick(signCandidates);
     const word = pick(neonWords);
     const color = pick(['#35e0ff', '#ff4757', '#ffd76a', '#ff8a2a', '#b45cff']);
     const tex = makeNeonTexture(word, color);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(b.w * 0.85, 15), Math.min(b.w * 0.85, 15) / 4),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    // ближайшая дорога
-    const nearRoadX = ROADS.reduce((best, r) => Math.abs(r - b.x) < Math.abs(best - b.x) ? r : best, ROADS[0]);
-    const nearRoadZ = ROADS.reduce((best, r) => Math.abs(r - b.z) < Math.abs(best - b.z) ? r : best, ROADS[0]);
+    const nearRoadX = ROAD_X.reduce((best, r) => Math.abs(r - b.x) < Math.abs(best - b.x) ? r : best, ROAD_X[0]);
+    const nearRoadZ = ROAD_Z.reduce((best, r) => Math.abs(r - b.z) < Math.abs(best - b.z) ? r : best, ROAD_Z[0]);
     const dx = Math.abs(nearRoadX - b.x), dz = Math.abs(nearRoadZ - b.z);
     if (dx < dz) {
-      const s = Math.sign(nearRoadX - b.x) || 1;
-      sign.position.set(b.x + s * (b.w / 2 + 0.4), rand(7, Math.min(16, b.h - 3)), b.z);
-      sign.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const sgn = Math.sign(nearRoadX - b.x) || 1;
+      sign.position.set(b.x + sgn * (b.w / 2 + 0.4), rand(7, Math.min(16, b.h - 3)), b.z);
+      sign.rotation.y = sgn > 0 ? Math.PI / 2 : -Math.PI / 2;
     } else {
-      const s = Math.sign(nearRoadZ - b.z) || 1;
-      sign.position.set(b.x, rand(7, Math.min(16, b.h - 3)), b.z + s * (b.d / 2 + 0.4));
-      sign.rotation.y = s > 0 ? 0 : Math.PI;
+      const sgn = Math.sign(nearRoadZ - b.z) || 1;
+      sign.position.set(b.x, rand(7, Math.min(16, b.h - 3)), b.z + sgn * (b.d / 2 + 0.4));
+      sign.rotation.y = sgn > 0 ? 0 : Math.PI;
     }
     scene.add(sign);
   }
@@ -226,9 +326,21 @@ const neonWords = ['TURBO', 'SPEED', 'GARAGE 24H', 'HOTEL', 'NITRO', 'DOWNTOWN',
   const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 6, 6); poleGeo.translate(0, 3, 0);
   const bulbGeo = new THREE.SphereGeometry(0.24, 8, 6); bulbGeo.translate(0, 6.05, 0);
   const positions = [];
-  for (const r of ROADS) for (let t = -248; t <= 248; t += 32) {
-    positions.push([r - ROAD_HALF - 1.2, t]); positions.push([r + ROAD_HALF + 1.2, t + 16]);
-    positions.push([t, r - ROAD_HALF - 1.2]); positions.push([t + 16, r + ROAD_HALF + 1.2]);
+  for (const x of ROAD_X) for (let t = -400; t <= 400; t += 32) {
+    positions.push([x - ROAD_HALF - 1.2, t]); positions.push([x + ROAD_HALF + 1.2, t + 16]);
+  }
+  for (const z of ROAD_Z) for (let t = -400; t <= 400; t += 32) {
+    positions.push([t, z - ROAD_HALF - 1.2]); positions.push([t + 16, z + ROAD_HALF + 1.2]);
+  }
+  for (const d of DIAGONALS) {
+    const len = Math.hypot(d.bx - d.ax, d.bz - d.az);
+    const ux = (d.bx - d.ax) / len, uz = (d.bz - d.az) / len;
+    const px = -uz, pz = ux;
+    for (let t = 26; t < len - 12; t += 32) {
+      const bx = d.ax + ux * t, bz = d.az + uz * t;
+      positions.push([bx + px * (ROAD_HALF + 2.2), bz + pz * (ROAD_HALF + 2.2)]);
+      positions.push([bx - px * (ROAD_HALF + 2.2), bz - pz * (ROAD_HALF + 2.2)]);
+    }
   }
   const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.7, metalness: 0.6 }), positions.length);
   const bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), positions.length);
@@ -383,13 +495,28 @@ for (let i = 0; i < 16; i++) {
   scene.add(car.group);
   const axisX = rng() < 0.5;
   const dir = rng() < 0.5 ? 1 : -1;
-  const road = pick(ROADS.slice(1, ROADS.length - 1));
+  const road = pick((axisX ? ROAD_Z : ROAD_X).slice(1, -1));
   traffic.push({
     car, axisX, dir, road,
     lane: dir > 0 ? -3.4 : 3.4,
-    along: rand(-250, 250),
+    along: rand(-390, 390),
     speed: rand(9, 15), crashTimer: 0, nearMissCd: 0,
     heading: axisX ? dir * Math.PI / 2 : (dir > 0 ? 0 : Math.PI),
+  });
+}
+for (let i = 0; i < 5; i++) { // машины на диагональных авеню
+  const car = buildCar(pick(TRAFFIC_COLORS), {});
+  scene.add(car.group);
+  const diag = DIAGONALS[i % DIAGONALS.length];
+  const len = Math.hypot(diag.bx - diag.ax, diag.bz - diag.az);
+  const ux = (diag.bx - diag.ax) / len, uz = (diag.bz - diag.az) / len;
+  const dir = rng() < 0.5 ? 1 : -1;
+  traffic.push({
+    car, diag, ux, uz, px: -uz, pz: ux, diagLen: len, dir,
+    lane: dir > 0 ? -3.6 : 3.6,
+    along: rand(40, len - 40),
+    speed: rand(11, 16), crashTimer: 0, nearMissCd: 0,
+    heading: dir > 0 ? Math.atan2(ux, uz) : Math.atan2(-ux, -uz),
   });
 }
 function updateTraffic(dt) {
@@ -398,15 +525,24 @@ function updateTraffic(dt) {
     t.nearMissCd = Math.max(0, t.nearMissCd - dt);
     const sp = t.crashTimer > 0 ? 0 : t.speed;
     t.along += t.dir * sp * dt;
-    if (t.along > 275) t.along = -275; if (t.along < -275) t.along = 275;
-    if (t.axisX) t.car.group.position.set(t.along, 0, t.road + t.lane);
-    else t.car.group.position.set(t.road + t.lane, 0, t.along);
+    if (t.diag) {
+      if (t.along > t.diagLen) t.along -= t.diagLen;
+      if (t.along < 0) t.along += t.diagLen;
+      t.car.group.position.set(
+        t.diag.ax + t.ux * t.along + t.px * t.lane, 0,
+        t.diag.az + t.uz * t.along + t.pz * t.lane);
+    } else {
+      if (t.along > 405) t.along = -405; if (t.along < -405) t.along = 405;
+      if (t.axisX) t.car.group.position.set(t.along, 0, t.road + t.lane);
+      else t.car.group.position.set(t.road + t.lane, 0, t.along);
+    }
     t.car.group.rotation.y = t.heading;
-    for (const s of t.car.wheelSpins) s.rotation.x += sp * dt / 0.38;
+    for (const w of t.car.wheelSpins) w.rotation.x += sp * dt / 0.38;
   }
 }
 
 // ---------------------------------------------------------------- police
+const POLICE_TOPS = [34.5, 35.5, 36.5]; // м/с: чуть быстрее обычной скорости игрока (~33.5), медленнее нитро (~39)
 const policePool = [];
 for (let i = 0; i < 3; i++) {
   const car = buildCar(0x14161a, { police: true });
@@ -425,7 +561,7 @@ function respawnPolice(p, idx) {
   resolveBuildings(pos, 2.3);
   p.car.group.position.copy(pos);
   p.heading = Math.atan2(playerCar.group.position.x - pos.x, playerCar.group.position.z - pos.z);
-  p.speed = Math.max(0, player.vel.length() * 0.7);
+  p.speed = clamp(player.vel.length() * 0.7, 0, 30);
   p.stuckTimer = 0; p.reverseTimer = 0; p.contactCd = 0; p.breakTimer = 0;
 }
 function updatePolice(dt, time) {
@@ -437,38 +573,41 @@ function updatePolice(dt, time) {
     const toPlayer = new THREE.Vector3().subVectors(playerCar.group.position, pos);
     const dist = Math.hypot(toPlayer.x, toPlayer.z);
     if (dist > 175) { respawnPolice(p, idx); return; }
-    // Полиция v3: НЕ липнет к игроку (фикс плейтеста №2). Раньше вплотную
-    // ей было предписано ехать playerSpeed+2 и целиться перед носом игрока —
-    // по коду она физически не могла отстать. Теперь вблизи цель — точка
-    // позади/сбоку игрока, а скорость предписана НИЖЕ скорости игрока:
-    // машина, которая тебя догнала, обязана отстать и дать разрыв.
+    // Полиция v4 (фикс плейтеста №3): чуть быстрее игрока, но от неё можно уйти.
+    // Потолок 34.5-36.5 м/с против ~33.5 м/с у игрока без нитро и ~39 м/с на нитро:
+    // без нитро она настигает медленно (+1..3 м/с), на нитро — отстаёт.
+    // Разгон специально вялый (damp 0.55), в поворотах не телепортируется за тобой
+    // (turnRate 1.25 на дистанции), а вплотную по-прежнему не липнет: цель позади/
+    // сбоку, скорость почти вровень, после контакта отстаёт на 1.1 с.
     p.breakTimer = Math.max(0, (p.breakTimer || 0) - dt);
     const playerSpeed = player.vel.length();
     const pf = fwdOf(player.heading);
     const pr = rightOf(player.heading);
     const laneOffset = (idx - 1) * 5;
+    const topSpeed = POLICE_TOPS[idx] || 35.5;
     const target = (p.breakTimer > 0 || dist < 11)
       ? playerCar.group.position.clone()
           .addScaledVector(pf, -(10 + idx * 2)).addScaledVector(pr, laneOffset)
           .addScaledVector(player.vel, 0.05)
-      : dist < 30
+      : dist < 26
         ? playerCar.group.position.clone()
-            .addScaledVector(pf, -2).addScaledVector(pr, laneOffset)
-            .addScaledVector(player.vel, 0.18)
-        : playerCar.group.position.clone().addScaledVector(player.vel, 0.45);
+            .addScaledVector(pf, -3).addScaledVector(pr, laneOffset)
+            .addScaledVector(player.vel, 0.12)
+        : playerCar.group.position.clone().addScaledVector(player.vel, 0.32);
     const desiredAngle = Math.atan2(target.x - pos.x, target.z - pos.z);
     const diff = wrapAngle(desiredAngle - p.heading);
-    const turnRate = 2.1;
+    const turnRate = dist < 12 ? 2.0 : 1.25;
     p.heading += clamp(diff, -turnRate * dt, turnRate * dt);
     let want;
-    if (p.breakTimer > 0) want = Math.max(0, playerSpeed * 0.45 - 4); // после удара — отстаём
-    else if (dist < 8) want = Math.max(0, playerSpeed - 6);           // вплотную — отстаём
-    else if (dist < 13) want = clamp(playerSpeed - 1, 0, 52);         // почти не догоняет
-    else if (dist < 22) want = Math.min(54, Math.max(24, playerSpeed + 4));
-    else want = dist > 60 ? 56 : 52;                                  // далеко — догоняет
+    if (p.breakTimer > 0) want = Math.max(0, playerSpeed * 0.6 - 2);   // после удара отстаёт
+    else if (playerSpeed < 3 && dist < 14) want = 5;                    // зажат неподвижный игрок — поджимает для bust
+    else if (dist < 9) want = clamp(playerSpeed + 0.3, 0, topSpeed - 2); // вплотную: почти вровень, не липнет
+    else if (dist < 18) want = Math.min(topSpeed - 0.8, playerSpeed + 1.2);
+    else if (dist < 45) want = Math.min(topSpeed, playerSpeed + 2.5);
+    else want = topSpeed;                                               // далеко: свой потолок (чуть быстрее тебя, медленнее нитро)
     if (p.reverseTimer > 0) { p.reverseTimer -= dt; want = -11; }
     else if (Math.abs(diff) > 2.15) want = -9;
-    p.speed = damp(p.speed, want, p.speed < want ? 0.9 : 2.2, dt);
+    p.speed = damp(p.speed, want, p.speed < want ? 0.55 : 1.8, dt);
     if (Math.abs(p.speed) < 1.6 && dist > 11) { p.stuckTimer += dt; if (p.stuckTimer > 1.2) { p.reverseTimer = 0.85; p.stuckTimer = 0; } }
     else p.stuckTimer = 0;
     const f = fwdOf(p.heading);
@@ -499,7 +638,7 @@ function updatePolice(dt, time) {
       playerCar.group.position.addScaledVector(push, overlap * 0.15);
       if (p.contactCd <= 0) {
         p.contactCd = 1.6;
-        p.breakTimer = 1.4;
+        p.breakTimer = 1.1;
         const policeVel = f.clone().multiplyScalar(p.speed);
         const closing = player.vel.clone().sub(policeVel).dot(push.clone().negate());
         if (closing > 4) player.vel.addScaledVector(push, closing * 0.35);
@@ -534,14 +673,16 @@ function resolveBuildings(pos, radius) {
   return hit;
 }
 function onRoad(pos) {
-  const nearRoad = (v) => ROADS.some((r) => Math.abs(v - r) <= ROAD_HALF + 1.5);
-  return nearRoad(pos.x) || nearRoad(pos.z);
+  const nearX = ROAD_X.some((r) => Math.abs(pos.x - r) <= ROAD_HALF + 1.5);
+  const nearZ = ROAD_Z.some((r) => Math.abs(pos.z - r) <= ROAD_HALF + 1.5);
+  const nearDiag = DIAGONALS.some((d) => distToSegment(pos.x, pos.z, d.ax, d.az, d.bx, d.bz) <= ROAD_HALF + 1.5);
+  return nearX || nearZ || nearDiag;
 }
 
 // ---------------------------------------------------------------- route / checkpoints
 const ROUTE = [
-  [-192, -128], [128, -128], [128, 128], [-64, 128],
-  [-64, -64], [64, -64], [64, 64], [-192, 64],
+  [-327, -259], [-176, -259], [219, -259], [307, -259], [307, 205], [139, 205],
+  [139, -27], [-98, -27], [-98, 292], [-252, 292], [-252, -27], [-252, -259],
 ].map(([x, z]) => new THREE.Vector3(x, 0, z));
 
 const beacon = new THREE.Group();
@@ -758,24 +899,25 @@ function updatePlayer(dt) {
   player.nitroActive = !!nitroWanted;
   if (player.nitroActive) player.nitro = Math.max(0, player.nitro - 42 * dt);
 
-  // --- Переднеприводная аркада, вариант 3 (фикс плейтеста №2) ---
-  // Диагноз прошлого варианта: (а) кузов всё ещё мог крутиться на ~70°/с —
-  // игрок ощущал это как «уносит»; (б) сцепление просто гасило боковую
-  // скорость в ноль, поэтому в дрифте машина неизбежно теряла темп.
-  // Теперь yaw ограничен допустимым боковым ускорением, а резина
-  // разворачивает вектор скорости к носу СОХРАНЯЯ модуль скорости:
-  // в обычной езде нос и траектория идут вместе (зад не срывает),
-  // в дрифте занос держится на ~18° и скорость не проваливается.
+  // --- Переднеприводная аркада, вариант 4 (фикс плейтеста №3) ---
+  // Вариант 3 дал обратный эффект в дрифте: лимиты yaw/сцепления были так
+  // зажаты, что занос получался «тугим и затянутым» — машина ползла по
+  // длинной дуге и неохотно выходила обратно. Теперь дрифт резче на входе
+  // (yaw до 1.55 рад/с, сцепление 8/с) и на выходе (контр-руль/отпускание —
+  // сцепление 10-16/с), угол держится ~26° вместо 18°, а ручник чуть сильнее
+  // давит скорость, чтобы занос сам заканчивался. Обычный режим не тронут
+  // по стабильности: занос ~6°, yaw ограничен боковым ускорением.
+  // Резина по-прежнему разворачивает вектор скорости, сохраняя модуль.
   const totalSpeed = player.vel.length();
   const speedRatio = clamp(totalSpeed / 52, 0, 1);
   const steerMax = lerp(0.46, 0.065, Math.pow(speedRatio, 1.25));
-  player.steer = damp(player.steer, steerInput * steerMax, 8, dt);
+  player.steer = damp(player.steer, steerInput * steerMax, 11, dt);
   let yawRate = (vf / 2.9) * Math.tan(player.steer);
   if (Math.abs(vf) < 4 && input.throttle) {
     yawRate += steerInput * 0.60 * clamp(totalSpeed / 4, 0, 1);
   }
-  const maxYaw = clamp((input.handbrake ? 22 : 17) / Math.max(totalSpeed, 9),
-    input.handbrake ? 0.42 : 0.34, input.handbrake ? 1.25 : 1.05);
+  const maxYaw = clamp((input.handbrake ? 34 : 17) / Math.max(totalSpeed, 9),
+    input.handbrake ? 0.55 : 0.34, input.handbrake ? 1.55 : 1.05);
   yawRate = clamp(yawRate, -maxYaw, maxYaw);
   player.heading = wrapAngle(player.heading + yawRate * dt);
   fwd.copy(fwdOf(player.heading)); right.copy(rightOf(player.heading));
@@ -787,37 +929,37 @@ function updatePlayer(dt) {
   const maxSpeed = player.nitroActive ? 66 : 52;
   if (input.throttle) {
     const base = vf < 0 ? 26 : 20 * (1 - clamp(speedAfterTurn / maxSpeed, 0, 1) * 0.93) + 2;
-    const hbCut = input.handbrake ? 0.95 : 1; // FWD: передок тянет и в заносе
+    const hbCut = input.handbrake ? 0.90 : 1; // FWD: передок тянет и в заносе, но ручник чувствуется
     vf += base * dt * (player.nitroActive ? 1.45 : 1) * hbCut;
   }
   if (input.brake) {
     if (vf > 1) vf = Math.max(0, vf - 34 * dt);
     else vf = Math.max(-13, vf - 13 * dt * (1 - clamp(Math.abs(vf) / 13, 0, 1) * 0.7));
   }
-  vf -= vf * (input.handbrake ? 0.10 : 0.30) * dt; // в дрифте сопротивление минимально
-  if (input.handbrake) vf *= Math.exp(-0.06 * dt); // ручник почти не давит скорость
+  vf -= vf * (input.handbrake ? 0.13 : 0.30) * dt; // в дрифте сопротивление небольшое
+  if (input.handbrake) vf *= Math.exp(-0.08 * dt); // ручник слегка давит скорость — дрифт не бесконечен
   if (!onRoad(pos) && speedAbs > 4) { vf *= Math.exp(-0.5 * dt); shake = Math.max(shake, 0.12); }
 
   // Резина: боковую скорость ведём к целевому углу заноса, а не гасим в ноль.
-  // Обычный режим — цель 0° при жёстком сцеплении; дрифт — цель ~16° и потолок
-  // ~18°; контр-руль возвращает цель в 0° с высоким сцеплением (ловим занос).
+  // Обычный режим — цель 0° при жёстком сцеплении; дрифт — цель ~23° и потолок
+  // ~26°; контр-руль возвращает цель в 0° с высоким сцеплением (ловим занос).
   const slipNow = Math.atan2(vl, Math.max(1, Math.abs(vf)));
   const drifting = input.handbrake && totalSpeed > 7 && vf > 3;
   if (drifting) {
     const slipSign = Math.abs(slipNow) > 0.03 ? Math.sign(slipNow)
       : (yawRate > 0.001 ? 1 : (yawRate < -0.001 ? -1 : 0));
     const counterSteering = slipSign !== 0 && steerInput !== 0 && Math.sign(steerInput) !== slipSign;
-    const targetSlip = (!slipSign || counterSteering) ? 0 : slipSign * 0.28;
-    const gripRate = counterSteering ? 7 : 5;
+    const targetSlip = (!slipSign || counterSteering) ? 0 : slipSign * 0.40;
+    const gripRate = counterSteering ? 10 : 8;
     vl = damp(vl, Math.tan(targetSlip) * vf, gripRate, dt);
   } else if (vf > 0.5) {
-    vl *= Math.exp(-14 * dt);
+    vl *= Math.exp(-16 * dt);
   }
   // Жёсткий потолок угла заноса С сохранением модуля скорости: вектор
   // скорости разворачиваем к носу, а не укорачиваем. Обычный режим ~6°,
-  // дрифт ~18° — больше кузов не разворачивает ни при каком руле.
+  // дрифт ~26° — больше кузов не разворачивает ни при каком руле.
   if (vf > 3) {
-    const maxSlip = drifting ? 0.32 : 0.10;
+    const maxSlip = drifting ? 0.46 : 0.10;
     const curSlip = Math.atan2(vl, vf);
     if (Math.abs(curSlip) > maxSlip) {
       const spd = Math.hypot(vf, vl);
@@ -1007,13 +1149,18 @@ function updateHud(dt, vf, nearestPolice) {
   drawMinimap(target);
 }
 function drawMinimap(target) {
-  const S = 170, world = 560, k = S / world;
+  const S = 170, world = (WORLD_BOUND + 36) * 2, k = S / world;
   const mx = (x) => (x + world / 2) * k, mz = (z) => (z + world / 2) * k;
   minimapCtx.clearRect(0, 0, S, S);
   minimapCtx.strokeStyle = 'rgba(120,150,190,.45)'; minimapCtx.lineWidth = 3;
-  for (const r of ROADS) {
+  for (const r of ROAD_X) {
     minimapCtx.beginPath(); minimapCtx.moveTo(mx(r), 0); minimapCtx.lineTo(mx(r), S); minimapCtx.stroke();
+  }
+  for (const r of ROAD_Z) {
     minimapCtx.beginPath(); minimapCtx.moveTo(0, mz(r)); minimapCtx.lineTo(S, mz(r)); minimapCtx.stroke();
+  }
+  for (const d of DIAGONALS) {
+    minimapCtx.beginPath(); minimapCtx.moveTo(mx(d.ax), mz(d.az)); minimapCtx.lineTo(mx(d.bx), mz(d.bz)); minimapCtx.stroke();
   }
   minimapCtx.strokeStyle = 'rgba(53,224,255,.85)'; minimapCtx.lineWidth = 2;
   minimapCtx.setLineDash([4, 3]);
