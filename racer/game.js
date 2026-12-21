@@ -412,7 +412,7 @@ for (let i = 0; i < 3; i++) {
   const car = buildCar(0x14161a, { police: true });
   car.group.visible = false;
   scene.add(car.group);
-  policePool.push({ car, heading: 0, speed: 0, stuckTimer: 0, reverseTimer: 0, contactCd: 0 });
+  policePool.push({ car, heading: 0, speed: 0, stuckTimer: 0, reverseTimer: 0, contactCd: 0, breakTimer: 0 });
 }
 function respawnPolice(p, idx) {
   const f = fwdOf(player.heading), r = rightOf(player.heading);
@@ -426,7 +426,7 @@ function respawnPolice(p, idx) {
   p.car.group.position.copy(pos);
   p.heading = Math.atan2(playerCar.group.position.x - pos.x, playerCar.group.position.z - pos.z);
   p.speed = Math.max(0, player.vel.length() * 0.7);
-  p.stuckTimer = 0; p.reverseTimer = 0; p.contactCd = 0;
+  p.stuckTimer = 0; p.reverseTimer = 0; p.contactCd = 0; p.breakTimer = 0;
 }
 function updatePolice(dt, time) {
   const desired = heat >= 1 ? Math.min(3, Math.ceil(heat)) : 0;
@@ -437,21 +437,35 @@ function updatePolice(dt, time) {
     const toPlayer = new THREE.Vector3().subVectors(playerCar.group.position, pos);
     const dist = Math.hypot(toPlayer.x, toPlayer.z);
     if (dist > 175) { respawnPolice(p, idx); return; }
-    // Вдблизи полиция НЕ целится в центр машины игрока и не таранит на полной скорости:
-    // цель — точка перед игроком, скорость — пейсинг под скорость игрока (фикс «прилипания»).
+    // Полиция v3: НЕ липнет к игроку (фикс плейтеста №2). Раньше вплотную
+    // ей было предписано ехать playerSpeed+2 и целиться перед носом игрока —
+    // по коду она физически не могла отстать. Теперь вблизи цель — точка
+    // позади/сбоку игрока, а скорость предписана НИЖЕ скорости игрока:
+    // машина, которая тебя догнала, обязана отстать и дать разрыв.
+    p.breakTimer = Math.max(0, (p.breakTimer || 0) - dt);
     const playerSpeed = player.vel.length();
     const pf = fwdOf(player.heading);
-    const target = dist < 16
-      ? playerCar.group.position.clone().addScaledVector(pf, 11).addScaledVector(player.vel, 0.12)
-      : playerCar.group.position.clone().addScaledVector(player.vel, 0.35);
+    const pr = rightOf(player.heading);
+    const laneOffset = (idx - 1) * 5;
+    const target = (p.breakTimer > 0 || dist < 11)
+      ? playerCar.group.position.clone()
+          .addScaledVector(pf, -(10 + idx * 2)).addScaledVector(pr, laneOffset)
+          .addScaledVector(player.vel, 0.05)
+      : dist < 30
+        ? playerCar.group.position.clone()
+            .addScaledVector(pf, -2).addScaledVector(pr, laneOffset)
+            .addScaledVector(player.vel, 0.18)
+        : playerCar.group.position.clone().addScaledVector(player.vel, 0.45);
     const desiredAngle = Math.atan2(target.x - pos.x, target.z - pos.z);
     const diff = wrapAngle(desiredAngle - p.heading);
     const turnRate = 2.1;
     p.heading += clamp(diff, -turnRate * dt, turnRate * dt);
     let want;
-    if (dist < 7) want = clamp(playerSpeed + 2, 7, 54);            // вплотную: идёт рядом, не давит
-    else if (dist < 18) want = Math.max(26, playerSpeed + 5);      // собирается сзади
-    else want = dist > 60 ? 56 : 52;                               // догоняет (игрок на нитро 66 — уходит)
+    if (p.breakTimer > 0) want = Math.max(0, playerSpeed * 0.45 - 4); // после удара — отстаём
+    else if (dist < 8) want = Math.max(0, playerSpeed - 6);           // вплотную — отстаём
+    else if (dist < 13) want = clamp(playerSpeed - 1, 0, 52);         // почти не догоняет
+    else if (dist < 22) want = Math.min(54, Math.max(24, playerSpeed + 4));
+    else want = dist > 60 ? 56 : 52;                                  // далеко — догоняет
     if (p.reverseTimer > 0) { p.reverseTimer -= dt; want = -11; }
     else if (Math.abs(diff) > 2.15) want = -9;
     p.speed = damp(p.speed, want, p.speed < want ? 0.9 : 2.2, dt);
@@ -472,21 +486,26 @@ function updatePolice(dt, time) {
     p.car.blueGlow.material.opacity = phase ? 0.05 : 0.85;
     p.car.redLight.intensity = phase ? 55 : 0;
     p.car.blueLight.intensity = phase ? 0 : 55;
-    // Контакт с игроком: только позиционное разделение + ОДИН удар за кулдаун.
-    // Раньше игрок резался на *0.72 КАЖДЫЙ кадр в контакте — полиция держала его на нуле («приклеена»).
+    // Контакт с игроком v3: разделяем машины в основном за счёт полиции
+    // (85% сдвига — ей, 15% — игроку), скорость игрока целиком НЕ режем.
+    // Удар раз в 1.6 с: импульс только по нормали сближения + полиция
+    // уходит в breakTimer (отстаёт и не может снова прилипнуть сразу).
     p.contactCd = Math.max(0, (p.contactCd || 0) - dt);
-    if (state === 'playing' && dist < 4.4 && dist > 0.001) {
+    if (state === 'playing' && dist < 4.9 && dist > 0.001) {
       const push = new THREE.Vector3().subVectors(playerCar.group.position, pos); push.y = 0;
       push.normalize();
-      const overlap = 4.4 - dist;
-      playerCar.group.position.addScaledVector(push, overlap * 0.75);
-      pos.addScaledVector(push, -overlap * 0.25);
+      const overlap = 4.9 - dist;
+      pos.addScaledVector(push, -overlap * 0.85);
+      playerCar.group.position.addScaledVector(push, overlap * 0.15);
       if (p.contactCd <= 0) {
-        p.contactCd = 0.7;
-        player.vel.multiplyScalar(0.78);
-        p.speed *= 0.55;
-        shake = Math.max(shake, 0.3);
-        thud(0.6);
+        p.contactCd = 1.6;
+        p.breakTimer = 1.4;
+        const policeVel = f.clone().multiplyScalar(p.speed);
+        const closing = player.vel.clone().sub(policeVel).dot(push.clone().negate());
+        if (closing > 4) player.vel.addScaledVector(push, closing * 0.35);
+        p.speed = Math.max(0, p.speed * 0.35);
+        shake = Math.max(shake, closing > 7 ? 0.35 : 0.12);
+        if (closing > 7) thud(0.7);
       }
     }
   });
@@ -739,65 +758,79 @@ function updatePlayer(dt) {
   player.nitroActive = !!nitroWanted;
   if (player.nitroActive) player.nitro = Math.max(0, player.nitro - 42 * dt);
 
-  // --- Переднеприводная аркада (фикс плейтеста №1: жопу не заносит) ---
-  // Руль сильно зажат на скорости + скорость вращения кузова ограничена сверху:
-  // раньше на 50 м/с руль давал ~170°/с рысканья — машина разворачивалась быстрее,
-  // чем скорость успевала перестроиться за носом.
-  const speedRatio = clamp(speedAbs / 52, 0, 1);
-  const steerMax = lerp(0.52, 0.10, Math.pow(speedRatio, 1.3));
-  player.steer = damp(player.steer, steerInput * steerMax, 9, dt);
+  // --- Переднеприводная аркада, вариант 3 (фикс плейтеста №2) ---
+  // Диагноз прошлого варианта: (а) кузов всё ещё мог крутиться на ~70°/с —
+  // игрок ощущал это как «уносит»; (б) сцепление просто гасило боковую
+  // скорость в ноль, поэтому в дрифте машина неизбежно теряла темп.
+  // Теперь yaw ограничен допустимым боковым ускорением, а резина
+  // разворачивает вектор скорости к носу СОХРАНЯЯ модуль скорости:
+  // в обычной езде нос и траектория идут вместе (зад не срывает),
+  // в дрифте занос держится на ~18° и скорость не проваливается.
+  const totalSpeed = player.vel.length();
+  const speedRatio = clamp(totalSpeed / 52, 0, 1);
+  const steerMax = lerp(0.46, 0.065, Math.pow(speedRatio, 1.25));
+  player.steer = damp(player.steer, steerInput * steerMax, 8, dt);
   let yawRate = (vf / 2.9) * Math.tan(player.steer);
   if (Math.abs(vf) < 4 && input.throttle) {
-    // трогание с места на FWD: передок тянет и слегка подворачивает машину
-    yawRate += steerInput * 0.85 * (vf >= 0 ? 1 : -1) * clamp(speedAbs / 3, 0, 1);
+    yawRate += steerInput * 0.60 * clamp(totalSpeed / 4, 0, 1);
   }
-  let maxYaw = lerp(1.65, 0.78, speedRatio);
-  if (input.throttle && speedAbs > 30) maxYaw *= 0.85; // FWD на газу: лёгкая недостаточная поворачиваемость
-  if (input.handbrake) maxYaw *= 1.3;
+  const maxYaw = clamp((input.handbrake ? 22 : 17) / Math.max(totalSpeed, 9),
+    input.handbrake ? 0.42 : 0.34, input.handbrake ? 1.25 : 1.05);
   yawRate = clamp(yawRate, -maxYaw, maxYaw);
-  const slipBefore = Math.atan2(vl, Math.max(1, Math.abs(vf)));
-  if (input.handbrake && steerInput !== 0 && speedAbs > 10) {
-    // инициация дрифта: ручник + руль дают контролируемый доворот носа
-    yawRate += steerInput * 0.55 * clamp(1 - Math.abs(slipBefore) / 0.7, 0, 1);
-  }
   player.heading = wrapAngle(player.heading + yawRate * dt);
   fwd.copy(fwdOf(player.heading)); right.copy(rightOf(player.heading));
   vf = player.vel.dot(fwd); vl = player.vel.dot(right);
+  const speedAfterTurn = Math.hypot(vf, vl);
 
-  // двигатель / тормоз / задний ход
+  // двигатель / тормоз / задний ход (тяга считается от полной скорости,
+  // а не от проекции на нос — иначе в заносе тяга падала вместе с vf)
   const maxSpeed = player.nitroActive ? 66 : 52;
   if (input.throttle) {
-    const base = vf < 0 ? 26 : 20 * (1 - clamp(vf / maxSpeed, 0, 1) * 0.93) + 2;
-    const hbCut = input.handbrake ? 0.85 : 1; // FWD: передок заметно тянет и в заносе (фикс плейтеста)
+    const base = vf < 0 ? 26 : 20 * (1 - clamp(speedAfterTurn / maxSpeed, 0, 1) * 0.93) + 2;
+    const hbCut = input.handbrake ? 0.95 : 1; // FWD: передок тянет и в заносе
     vf += base * dt * (player.nitroActive ? 1.45 : 1) * hbCut;
   }
   if (input.brake) {
     if (vf > 1) vf = Math.max(0, vf - 34 * dt);
     else vf = Math.max(-13, vf - 13 * dt * (1 - clamp(Math.abs(vf) / 13, 0, 1) * 0.7));
   }
-  vf -= vf * (input.handbrake ? 0.08 : 0.32) * dt; // в дрифте сопротивление качению минимально
-  if (input.handbrake) vf *= Math.exp(-0.10 * dt); // ручник слегка притормаживает, но НЕ глушит машину (раньше -0.85 убивал дрифт)
+  vf -= vf * (input.handbrake ? 0.10 : 0.30) * dt; // в дрифте сопротивление минимально
+  if (input.handbrake) vf *= Math.exp(-0.06 * dt); // ручник почти не давит скорость
   if (!onRoad(pos) && speedAbs > 4) { vf *= Math.exp(-0.5 * dt); shake = Math.max(shake, 0.12); }
 
-  // --- Резина: обычный режим — жёстко держит траекторию (задок на месте).
-  // Дрифт (ручник): сцепление падает до умеренного, угол заноса ограничин сверху,
-  // контр-руль ловит машину (сцепление растёт). Разворота на месте больше нет.
-  const slipAngleRaw = Math.atan2(vl, Math.max(1, Math.abs(vf)));
-  let grip = (input.handbrake && speedAbs > 5) ? 1.5 : 11;
-  if (vl * steerInput < 0) grip += 5; // контр-руль против заноса — ловим машину
-  vl *= Math.exp(-grip * dt);
-  const maxSlip = input.handbrake ? 0.60 : 0.34; // радианы: обычный режим / дрифт
-  if (speedAbs > 3) {
-    const curSlip = Math.atan2(vl, Math.max(1, Math.abs(vf)));
+  // Резина: боковую скорость ведём к целевому углу заноса, а не гасим в ноль.
+  // Обычный режим — цель 0° при жёстком сцеплении; дрифт — цель ~16° и потолок
+  // ~18°; контр-руль возвращает цель в 0° с высоким сцеплением (ловим занос).
+  const slipNow = Math.atan2(vl, Math.max(1, Math.abs(vf)));
+  const drifting = input.handbrake && totalSpeed > 7 && vf > 3;
+  if (drifting) {
+    const slipSign = Math.abs(slipNow) > 0.03 ? Math.sign(slipNow)
+      : (yawRate > 0.001 ? 1 : (yawRate < -0.001 ? -1 : 0));
+    const counterSteering = slipSign !== 0 && steerInput !== 0 && Math.sign(steerInput) !== slipSign;
+    const targetSlip = (!slipSign || counterSteering) ? 0 : slipSign * 0.28;
+    const gripRate = counterSteering ? 7 : 5;
+    vl = damp(vl, Math.tan(targetSlip) * vf, gripRate, dt);
+  } else if (vf > 0.5) {
+    vl *= Math.exp(-14 * dt);
+  }
+  // Жёсткий потолок угла заноса С сохранением модуля скорости: вектор
+  // скорости разворачиваем к носу, а не укорачиваем. Обычный режим ~6°,
+  // дрифт ~18° — больше кузов не разворачивает ни при каком руле.
+  if (vf > 3) {
+    const maxSlip = drifting ? 0.32 : 0.10;
+    const curSlip = Math.atan2(vl, vf);
     if (Math.abs(curSlip) > maxSlip) {
-      const clampedVl = Math.tan(maxSlip * Math.sign(curSlip)) * Math.abs(vf);
-      vl = damp(vl, clampedVl, 16, dt);
+      const spd = Math.hypot(vf, vl);
+      const cappedSlip = maxSlip * Math.sign(curSlip);
+      vf = spd * Math.cos(cappedSlip);
+      vl = spd * Math.sin(cappedSlip);
     }
   }
+  const slipAngle = vf > 3 ? Math.atan2(vl, vf) : 0;
 
   // дрифт заряжает нитро (по углу заноса, а не по остаточной скорости)
   const slip = Math.abs(vl);
-  if (input.handbrake && speedAbs > 13 && Math.abs(slipAngleRaw) > 0.17) {
+  if (drifting && speedAbs > 13 && Math.abs(slipAngle) > 0.14) {
     player.nitro = Math.min(100, player.nitro + 24 * dt);
   }
 
