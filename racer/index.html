@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>WANTED HEAT — Night City Racer</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="game"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="hud-topleft">
+    <div id="score">0</div>
+    <div id="route-time">00:00.00</div>
+    <div id="heat" title="Уровень розыска">☆☆☆☆☆</div>
+  </div>
+
+  <div id="hud-topcenter">
+    <div id="checkpoint-label">СЛЕДУЮЩИЙ ЧЕКПОИНТ</div>
+    <div id="checkpoint-dist"><span id="nav-arrow">➤</span> <span id="dist-value">0</span> м</div>
+  </div>
+
+  <canvas id="minimap" width="170" height="170"></canvas>
+
+  <div id="hud-nitro">
+    <div class="bar-label">NITRO <span>[SHIFT]</span></div>
+    <div class="bar"><div id="nitro-fill"></div></div>
+  </div>
+
+  <div id="hud-speed">
+    <div id="speed-value">0</div>
+    <div class="speed-unit">км/ч</div>
+  </div>
+
+  <div id="popups"></div>
+  <div id="controls-hint">WASD / стрелки — ехать &nbsp;•&nbsp; ПРОБЕЛ — ручник &nbsp;•&nbsp; SHIFT — нитро &nbsp;•&nbsp; C — камера &nbsp;•&nbsp; R — вернуть на дорогу &nbsp;•&nbsp; M — звук</div>
+</div>
+
+<!-- Touch controls (показываются на тач-устройствах) -->
+<div id="touch-controls">
+  <div class="touch-left">
+    <button data-action="left" class="touch-btn">◀</button>
+    <button data-action="right" class="touch-btn">▶</button>
+  </div>
+  <div class="touch-right">
+    <button data-action="nitro" class="touch-btn small">N2O</button>
+    <button data-action="brake" class="touch-btn">▼</button>
+    <button data-action="gas" class="touch-btn">▲</button>
+  </div>
+</div>
+
+<!-- Главное меню -->
+<div id="menu" class="overlay">
+  <div class="menu-inner">
+    <div class="game-title"><span class="title-wanted">WANTED</span> <span class="title-heat">HEAT</span></div>
+    <div class="game-subtitle">NIGHT CITY RACER — прототип в духе Most Wanted: ночной город, розыск, чекпоинт-маршруты</div>
+    <div class="menu-controls">
+      <div><b>W A S D</b> / стрелки — ехать и рулить</div>
+      <div><b>ПРОБЕЛ</b> — ручник (дрифт, +нитро) &nbsp;•&nbsp; <b>SHIFT</b> — нитро</div>
+      <div><b>C</b> — камера &nbsp;•&nbsp; <b>R</b> — на дорогу &nbsp;•&nbsp; <b>M</b> — звук &nbsp;•&nbsp; <b>ESC</b> — пауза</div>
+    </div>
+    <div class="menu-goal">Проезжай чекпоинты по маршруту. Обгоны впритык и дрифт дают нитро, столкновения и маршрут поднимут «тепло» — и за тобой пойдёт полиция. Не дай себя зажать на месте: это bust.</div>
+    <button id="start-btn">▶ ЗАВЕСТИ ДВИГАТЕЛЬ</button>
+    <div id="best-time"></div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="menu-inner">
+    <div class="game-title small">ПАУЗА</div>
+    <button id="resume-btn">▶ ПРОДОЛЖИТЬ</button>
+    <button id="restart-btn" class="secondary">↻ ЗАНОВО МАРШРУТ</button>
+  </div>
+</div>
+
+<div id="busted" class="overlay hidden">
+  <div class="menu-inner">
+    <div class="game-title small busted-title">BUSTED</div>
+    <div class="menu-goal">Полиция тебя зажала. Маршрут начат заново, розыск сброшен.</div>
+    <button id="busted-btn">▶ ЕЩЁ РАЗ</button>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
